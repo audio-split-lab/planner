@@ -23,7 +23,7 @@ button{border:0;border-radius:10px;padding:8px 12px;font-size:.95rem;cursor:poin
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}.card{background:#eef2ff;border-radius:10px;padding:10px;text-align:center}.card b{display:block;font-size:1.4rem;color:#4f46e5}
 .bar{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%}#sum ul{padding-right:18px;margin:4px 0}
 #alert .al-x{float:left;background:transparent;color:#fff;padding:0 4px 0 0;margin:-4px -4px 0 0;font-size:1.15rem;line-height:1}#alert.tap{cursor:pointer}
-</style><link rel="stylesheet" href="budget.css?v=24"><link rel="stylesheet" href="assistant.css?v=24"></head><body>
+</style><link rel="stylesheet" href="budget.css?v=25"><link rel="stylesheet" href="assistant.css?v=25"></head><body>
 <header><h1>📒 היומן של נתנאל</h1><div class="nav"><span id="date"></span><button id="notif">🔔 הפעל התראות</button></div><div class="week" id="week"></div><div class="tabs"><button id="tabS" class="on">לו"ז</button><button id="tabT">משימות</button><button id="tabU">סיכום</button><button id="tabB">תקציב</button></div></header>
 <main><div id="schedW"><div class="legend" id="legend"></div><div id="grid"></div></div><div id="todo"><div class="add"><input id="newT" placeholder="מה צריך לעשות היום?"><select id="newC"><option value="">ללא</option></select><button class="p" id="addT">הוסף</button></div><div id="list"></div><button id="moveT" style="margin-top:10px;width:100%">העבר משימות שלא הושלמו למחר ←</button></div><div id="sum"></div><section id="budget" hidden></section></main>
 <dialog id="dlg"><form method="dialog" id="f"><h3 id="dt">משימה</h3>
@@ -33,8 +33,8 @@ button{border:0;border-radius:10px;padding:8px 12px;font-size:.95rem;cursor:poin
 <div id="alert"></div>
 <script>
 // ===== v23: גרסה, יומן שגיאות, באנר בתוך הדף והתראות מערכת דרך ה-Service Worker =====
-window.PLANNER_VERSION='v24';
-window.logErr=(where,e)=>{try{const a=JSON.parse(localStorage.__errs||'[]');a.push({at:Date.now(),where:String(where),msg:String(e&&(e.stack||e.message)||e).slice(0,300),v:'v24'});localStorage.__errs=JSON.stringify(a.slice(-20))}catch(_){}};
+window.PLANNER_VERSION='v25';
+window.logErr=(where,e)=>{try{const a=JSON.parse(localStorage.__errs||'[]');a.push({at:Date.now(),where:String(where),msg:String(e&&(e.stack||e.message)||e).slice(0,300),v:'v25'});localStorage.__errs=JSON.stringify(a.slice(-20))}catch(_){}};
 window.addEventListener('error',ev=>logErr('onerror',(ev.message||'error')+(ev.filename?' @'+String(ev.filename).split('/').pop()+':'+ev.lineno:'')));
 window.addEventListener('unhandledrejection',ev=>logErr('promise',ev.reason));
 // באנר (משתמש ב-#alert): לחיצה פותחת, ✕ סוגר. לא תלוי בהרשאת התראות
@@ -159,4 +159,4 @@ if('serviceWorker'in navigator){const hadCtl=!!navigator.serviceWorker.controlle
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{})});
  // גרסה חדשה השתלטה: טוענים מחדש פעם אחת, רק כשלא מקלידים ואין חלון פתוח
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!hadCtl||reloading)return;const go=()=>{const a=document.activeElement,busy=(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||document.querySelector('dialog[open]')||(window.Assistant&&window.Assistant.busy);if(busy){setTimeout(go,20000);return}reloading=true;location.reload()};go()})}
-</script><script src="budget.js?v=24"></script><script src="summary.js?v=24"></script><script src="assistant.js?v=24"></script></body></html>
+</script><script src="budget.js?v=25"></script><script src="summary.js?v=25"></script><script src="assistant.js?v=25"></script></body></html>

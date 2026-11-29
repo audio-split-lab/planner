@@ -415,7 +415,14 @@ const PHR={
  doneReply:[v=>`מעולה! סימנתי "${v.t}" כבוצע ✅`,v=>`יופי, "${v.t}" סגורה ✅`,v=>`כל הכבוד! "${v.t}" סומנה ✅`],
  laterReply:[()=>'בסדר 👍 אשאל שוב בעוד שעה.',()=>'אין בעיה, אבדוק איתך עוד שעה 🙂',()=>'סבבה, אחזור אליך בעוד שעה.'],
  laterLast:[()=>'בסדר 👍',()=>'אין בעיה 🙂',()=>'סבבה, לא אציק יותר על זה.'],
- briefEnd:[()=>'שיהיה יום מוצלח! 💪',()=>'בהצלחה היום! 🙂',()=>'יאללה, יום טוב! ☀️',()=>'אני פה אם צריך משהו 🙂']};
+ briefEnd:[()=>'שיהיה יום מוצלח! 💪',()=>'בהצלחה היום! 🙂',()=>'יאללה, יום טוב! ☀️',()=>'אני פה אם צריך משהו 🙂',()=>'תעדכן אותי איך הולך 😉',()=>'אם משהו משתנה – תכתוב לי ואסדר 👍'],
+ hiM:[()=>'☀️ בוקר טוב',()=>'☀️ בוקר אור',()=>'☕ בוקר טוב',()=>'🌅 בוקר מקסים'],
+ hiN:[()=>'🌤️ צהריים טובים',()=>'🌤️ היי, צהריים טובים',()=>'👋 היי'],
+ hiE:[()=>'🌙 ערב טוב',()=>'🌙 היי, ערב טוב',()=>'👋 היי'],
+ intro:[v=>`הנה היום שלך (יום ${v.d}):`,v=>`ככה נראה יום ${v.d} שלך:`,v=>`מה מחכה לך היום (יום ${v.d}):`,v=>`סידרתי לך את היום (יום ${v.d}):`,v=>`יום ${v.d} – זה מה שיש:`],
+ planSun:[()=>'עוד לא תכננת את השבוע — רוצה שנתכנן יחד? כתוב לי מה יש לך השבוע ואשבץ הכול בלו"ז 🗓️',()=>'שבוע חדש מתחיל! 🗓️ ספר לי מה יש לך השבוע ואני אסדר לך את הלו"ז.',()=>'הלו"ז של השבוע עוד ריק – בא נמלא אותו יחד? תכתוב לי מה מתוכנן ואשבץ 🙂',()=>'רוצה שנעשה סדר בשבוע? תגיד לי מה צריך לקרות ואני אשבץ הכול בשעות שמתאימות 📋',()=>'יום ראשון, דף חלק ✨ מה בתוכנית השבוע? תכתוב לי ואני אבנה לך לו"ז.'],
+ planDay:[()=>'עוד לא תכננת את היום — רוצה שנתכנן יחד? כתוב לי מה צריך לעשות ואשבץ בשעות הפנויות 🗓️',()=>'היום עוד פנוי לגמרי – יש משהו שתרצה שאשבץ? 🙂',()=>'אין עדיין כלום בלו"ז להיום. תכתוב לי מה בתוכנית ואסדר לך 📋',()=>'יום פתוח לפניך – רוצה שנבנה לו קצת סדר? ✍️'],
+ allDone:[()=>'כל מה שבלו"ז להיום כבר בוצע ✅ כל הכבוד!',()=>'סגרת כבר את כל הלו"ז של היום 👏',()=>'הכול בוצע להיום – אלוף! 🏆']};
 function say(type,v={}){const a=PHR[type];let last={};try{last=JSON.parse(localStorage.getItem('assistantLastPhr')||'{}')||{}}catch(e){}
  let i=Math.floor(Math.random()*a.length);if(a.length>1&&i===last[type])i=(i+1)%a.length;last[type]=i;try{localStorage.setItem('assistantLastPhr',JSON.stringify(last))}catch(e){}return a[i](v)}
 function checkReminders(){if(localStorage.getItem(LS.remOn)==='off'||silenced())return;const now=Date.now(),o=rem(),day=plannerDay(),k=dkey(day),base=day.getTime();let n=0;
@@ -435,10 +442,10 @@ function checkReminders(){if(localStorage.getItem(LS.remOn)==='off'||silenced())
 
 // ---------- בוקר טוב יומי (מקומי, בלי שרת) ----------
 function briefText(){const day=new Date();day.setHours(0,0,0,0);const k=dkey(day),tasks=(lp()[k]||[]).filter(t=>!t.done),todos=(ltd()[k]||[]).filter(t=>!t.done),d=rb(),m=ymNow(),hasBud=monthRows(d,m).length>0;
- const hr=new Date().getHours(),hi=hr<12?'☀️ בוקר טוב':hr<17?'🌤️ צהריים טובים':'🌙 ערב טוב',sun=day.getDay()===0,all=(lp()[k]||[]).length;
- const plan=sun?'עוד לא תכננת את השבוע — רוצה שנתכנן יחד? כתוב לי מה יש לך השבוע ואשבץ הכול בלו"ז 🗓️':'עוד לא תכננת את היום — רוצה שנתכנן יחד? כתוב לי מה צריך לעשות ואשבץ בשעות הפנויות 🗓️';
- if(!tasks.length&&!todos.length&&!hasBud){return all?`${hi}! כל מה שבלו"ז להיום כבר בוצע ✅ כל הכבוד!`:`${hi}! ${plan}`}
- const L=[`${hi}! הנה היום שלך (יום ${DN[day.getDay()]}):`];
+ const hr=new Date().getHours(),hi=say(hr<12?'hiM':hr<17?'hiN':'hiE'),sun=day.getDay()===0,all=(lp()[k]||[]).length;
+ const plan=say(sun?'planSun':'planDay');
+ if(!tasks.length&&!todos.length&&!hasBud){return all?`${hi}! ${say('allDone')}`:`${hi}! ${plan}`}
+ const L=[`${hi}! ${say('intro',{d:DN[day.getDay()]})}`];
  if(!tasks.length&&!todos.length&&!all)L.push('📅 '+plan);else L.push(tasks.length?`📅 בלו"ז היום (${tasks.length}):\n`+tasks.slice(0,8).map(t=>`• \u2066${fmtM(t.start)}\u2069 ${t.title}`).join('\n')+(tasks.length>8?`\n• ועוד ${tasks.length-8}…`:''):'📅 אין משימות בלו"ז להיום.');
  if(todos.length)L.push(`📝 משימות פתוחות (${todos.length}):\n`+todos.slice(0,6).map(t=>'• '+t.text).join('\n')+(todos.length>6?`\n• ועוד ${todos.length-6}…`:''));
  if(hasBud){const bs=budgetSummary();L.push(bs.balance>=0?`💰 נשאר לך החודש: ${nis(bs.balance)}`:`💰 שים לב: החודש הוצאת ${nis(-bs.balance)} יותר ממה שנכנס`);
