@@ -28,7 +28,7 @@ function weeklyReset(){const k=dkey(weekStart());if(localStorage.getItem(LS.week
 // לא נוגעים ב-budget, בקוד האישי, במזהה המכשיר או בהעדפות
 
 // ---------- נתוני היומן ----------
-const lp=()=>J('planner',{}),sp=o=>W('planner',o),ltd=()=>J('todos',{}),std=o=>W('todos',o);
+const lp=()=>(window.normPlanner||(x=>x||{}))(J('planner',{})),sp=o=>W('planner',o),ltd=()=>(window.normTodos||(x=>x||{}))(J('todos',{})),std=o=>W('todos',o);
 const fmtM=m=>pad(Math.floor(m/60)%24)+':'+pad(m%60);
 function refreshPlanner(){try{if(typeof render==='function')render()}catch(e){}}
 function refreshBudget(){try{B()&&B().render()}catch(e){}}
@@ -44,7 +44,7 @@ function parseTime(t,sat){if(t==null)return{err:'חסרה שעה – שאל את
 const durOk=x=>{x=Math.round((+x||60)/15)*15;return Math.max(15,Math.min(480,x))};
 
 // ---------- נתוני תקציב (שומרים על כל שדה קיים) ----------
-const rb=()=>{const x=J('budget',{})||{};x.entries=x.entries||[];x.recurring=x.recurring||[];x.holdings=x.holdings||[];x.limits=x.limits||{};x.alerts=x.alerts||{};return x};
+const rb=()=>{const x=window.normBudget?normBudget(J('budget',{})):(J('budget',{})||{});['entries','recurring','holdings'].forEach(k=>{if(!Array.isArray(x[k]))x[k]=[]});x.limits=x.limits||{};x.alerts=x.alerts||{};x.entries.forEach(e=>{if(typeof e.date!=='string')e.date=String(e.date??'')});x.recurring.forEach(r=>{if(typeof r.start!=='string')r.start=String(r.start??'')});return x};
 const wb=d=>localStorage.setItem('budget',JSON.stringify(d));
 const prevYm=m=>{const [y,n]=m.split('-').map(Number);const d=new Date(y,n-2,1);return`${d.getFullYear()}-${pad(d.getMonth()+1)}`};
 const stripEmoji=s=>String(s).replace(/[\p{Extended_Pictographic}\u200d\ufe0f\u{1F1E6}-\u{1F1FF}]/gu,'').trim();
@@ -105,11 +105,31 @@ const TOOLS=[
  {name:'get_budget_insights',description:'ניתוח תקציב: לכל קטגוריה – כמה הוצא החודש, לעומת אותה תקופה בחודש שעבר, החודש הקודם המלא וממוצע 3 חודשים קודמים, תחזית לסוף החודש, יעד ואחוז ניצול, וסימון חריגות. השתמש כשמבקשים "איך אני עם התקציב", "על מה אני מוציא הכי הרבה", "איפה לחסוך".'},
  {name:'plan_day',description:'תכנון יום: מקבל רשימת דברים (בלי שעות, או חלקם עם שעה מועדפת) ומשבץ אותם במשבצות פנויות ביום שנבחר – מכבד משימות קיימות, רשת של 15 דק׳, 08:00–02:00, בשבת עד 23:45, והיום – רק מעכשיו והלאה. ברירת מחדל: משבץ ושומר; dry_run=true רק מציע בלי לשמור.',parameters:{type:'object',properties:{date:S_('string','YYYY-MM-DD בשבוע הנוכחי'),items:S_('array','הדברים לשבץ, לפי סדר העדיפות',{items:{type:'object',properties:{title:S_('string','כותרת'),duration_min:S_('integer','משך משוער בדקות (כפולה של 15). אם לא נאמר – הערך בעצמך באופן סביר'),category:S_('string','קטגוריה',{enum:Object.keys(PCATS)}),start:S_('string','שעה מועדפת HH:MM אם המשתמש ביקש')},required:['title']}}),start_after:S_('string','לא לפני השעה HH:MM'),end_before:S_('string','לסיים עד HH:MM'),gap_min:S_('integer','הפסקה בדקות בין משימות (ברירת מחדל 0)'),dry_run:S_('boolean','true = רק להציע, לא לשמור')},required:['date','items']}}
 
+ ,{name:'set_reminder',description:'תזכורת חופשית בשעה מסוימת שהמשתמש ביקש ("תזכיר לי ב-17:00 להתקשר לדני", "תזכיר לי בעוד 20 דקות…"). מופיעה בצ\'אט + באנר + התראה כשהיומן פתוח בשעה הזו או בפתיחה הבאה אחריה. אם חסרה שעה – שאל.',parameters:{type:'object',properties:{text:S_('string','על מה להזכיר, בניסוח קצר'),time:S_('string','שעה HH:MM (24 שעות)'),date:S_('string','YYYY-MM-DD / היום / מחר. ברירת מחדל: היום'),in_minutes:S_('number','במקום שעה: בעוד כמה דקות')},required:['text']}}
+ ,{name:'list_reminders',description:'רשימת התזכורות החופשיות שעוד לא הופיעו.',parameters:{type:'object',properties:{}}}
+ ,{name:'cancel_reminder',description:'ביטול תזכורת חופשית לפי id.',parameters:{type:'object',properties:{id:S_('string','id של התזכורת')},required:['id']}}
 ];
 const fail=e=>({ok:false,error:e});
+// ---------- תזכורות חופשיות שהמשתמש ביקש (נשמרות בטלפון, לא נמחקות באיפוס השבועי) ----------
+const UREM='assistantUserRem';
+const urem=()=>{const a=J(UREM,[]);return Array.isArray(a)?a.filter(x=>x&&typeof x==='object'&&x.id&&Number.isFinite(+x.at)):[]},saveUrem=a=>W(UREM,a);
+const hm=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};
+function remWhen(a){const now=Date.now();if(a.in_minutes!=null&&a.time==null){const m=num(a.in_minutes);if(!(m>0)||m>60*24*30)return{err:'מספר דקות לא תקין'};return{at:now+Math.round(m)*60000}}
+ if(a.time==null)return{err:'חסרה שעה – שאל את המשתמש מתי להזכיר'};const t=String(a.time).match(/^(\d{1,2})(?::(\d{2}))?$/);if(!t||+t[1]>23||+(t[2]||0)>59)return{err:'שעה לא תקינה, צריך HH:MM'};
+ let d=new Date();d.setHours(0,0,0,0);const s=String(a.date||'').trim();const m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+ if(m)d=new Date(+m[1],+m[2]-1,+m[3]);else if(/מחרתיים/.test(s))d.setDate(d.getDate()+2);else if(/מחר|tomorrow/.test(s))d.setDate(d.getDate()+1);else if(s&&!/היום|today/.test(s)){const i=DN.findIndex(n=>s.includes(n));if(i<0)return{err:'תאריך לא תקין'};let k=(i-d.getDay()+7)%7;d.setDate(d.getDate()+k)}
+ d.setHours(+t[1],+(t[2]||0),0,0);if(!m&&!s&&d.getTime()<now-60000)d.setDate(d.getDate()+1); // "ב-8:00" כשהשעה כבר עברה היום = מחר
+ if(d.getTime()<now-60000)return{err:'השעה הזו כבר עברה – שאל את המשתמש למתי'};if(d.getTime()-now>31*864e5)return{err:'אפשר לקבוע תזכורת עד חודש קדימה'};return{at:d.getTime()}}
+function fireUserReminders(){const a=urem();if(!a.length)return;const now=Date.now();let ch=false;
+ for(const r of a){if(r.fired||r.at>now)continue;r.fired=now;ch=true;const late=now-r.at>15*60000;
+  const txt=say('user',{x:r.text})+(late?` (נקבעה ל-${new Date(r.at).getDate()}/${new Date(r.at).getMonth()+1} ${hm(r.at)})`:'');push({role:'bot',text:txt});ping(txt)} // תזכורת שהמשתמש ביקש – תמיד מופיעה, גם בכלל השקט, ולא מפעילה אותו
+ if(ch)saveUrem(a.filter(r=>!r.fired||now-r.fired<7*864e5))}
 const num=x=>{const n=Number(x);return Number.isFinite(n)?n:NaN};
 function getDay(s){const d=dayFrom(s);if(!d)return{err:'חסר יום או שהתאריך לא תקין – שאל את המשתמש לאיזה יום'};if(d==='out')return{err:'אפשר לתכנן רק בשבוע הנוכחי (היומן מתאפס כל מוצאי שבת) – הסבר למשתמש'};return{d}}
 const EXEC={
+ set_reminder(a){const text=String(a.text||'').trim().slice(0,200);if(!text)return fail('חסר על מה להזכיר');const w=remWhen(a);if(w.err)return fail(w.err);const r={id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),text,at:w.at,created:Date.now()};const l=urem();l.push(r);saveUrem(l);const d=new Date(w.at);return{ok:true,id:r.id,text,date:isoOf(d),time:hm(w.at),day:DN[d.getDay()]}},
+ list_reminders:()=>({ok:true,reminders:urem().filter(r=>!r.fired).sort((x,y)=>x.at-y.at).map(r=>({id:r.id,text:r.text,date:isoOf(new Date(r.at)),time:hm(r.at)}))}),
+ cancel_reminder(a){const l=urem(),i=l.findIndex(r=>r.id===String(a.id)&&!r.fired);if(i<0)return fail('לא נמצאה תזכורת כזו');const [r]=l.splice(i,1);saveUrem(l);return{ok:true,cancelled:r.text}},
  get_state:()=>({ok:true,planner:plannerSnapshot(),budget:budgetSummary()}),
  add_task(a){const g=getDay(a.date);if(g.err)return fail(g.err);if(!String(a.title||'').trim())return fail('חסרה כותרת – שאל את המשתמש');const t=parseTime(a.start,g.d.getDay()===6);if(t.err)return fail(t.err);
   const all=lp(),k=dkey(g.d),o={id:Date.now(),title:String(a.title).trim(),start:t.v,dur:durOk(a.duration_min),note:a.note||'',cat:PCATS[a.category]?a.category:'other',done:false,notified:false};
@@ -196,8 +216,8 @@ ${Object.keys(C).map(k=>`${k}=${C[k][0]}: ${(S[k]||[]).join(' | ')}`).join('\n')
 • משימות (בלי שעה): כותבים ב"מה צריך לעשות היום?", בוחרים קטגוריה (או "ללא") ← "הוסף" או Enter. ☐ או לחיצה על הטקסט = בוצע; ✏️ עריכה; 🗑️ מחיקה. "העבר משימות שלא הושלמו למחר ←" מעביר את הפתוחות ליום הבא (לא בשבת). כל יום עם רשימה משלו.
 • משימה שחוזרת השבוע: בטופס "משימה חדשה" מסמנים "🔁 חוזר השבוע" ובוחרים ימים (א׳–ש׳; ברירת מחדל: מהיום שנבחר ועד שבת) ← "שמור". נוצרת אותה משימה באותה שעה בכל יום שנבחר בשבוע הנוכחי בלבד; יום שהמשבצת בו תפוסה מדולג (מופיעה הודעה). בעריכה או מחיקה של משימה כזו נשאל "רק היום" / "כל השבוע". זה לא עובר לשבוע הבא – מתאפס עם כל היומן.
 • סיכום: ליום הנבחר – כמה בוצעו בלו"ז ובמשימות, זמן שבוצע/מתוכנן, התקדמות לפי קטגוריה, "✅ מה הושלם" ו"⏳ לא הושלם". למטה "📅 סיכום חודשי" (כשיש) ו"📊 סיכומים שבועיים" עם מעבר בין השבועות.
-• סיכום שבועי: כל שבת ב-22:00 נוצר "📊 סיכום השבוע שלך" (לו"ז ומשימות שבוצעו, זמן לפי קטגוריה, היום הכי פרודוקטיבי, הוצאות השבוע ומתחילת החודש, והשוואה לשבוע הקודם: ▲/▼ בהשלמה, בזמן ובהוצאות). נשלחת התראה אחת "📊 סיכום השבוע שלך מוכן" (לחיצה פותחת את לשונית "סיכום"), ובפתיחה הבאה מופיע פעם אחת כרטיס – סוגרים בלחיצה. כל הסיכומים השבועיים של החודש נשמרים (גם אחרי האיפוס השבועי) ובלשונית "סיכום" עוברים ביניהם עם → / ← או "שבוע 1", "שבוע 2"…; כולם נמחקים ב-1 לחודש ב-00:00.
-• סיכום חודשי: ביום האחרון של כל חודש (28/29/30/31 – לפי החודש) ב-20:00 נוצר "📅 הסיכום החודשי שלך": משימות שבוצעו בכל החודש, שבוע אחרי שבוע (🏆 הכי טוב / 🐢 הכי חלש), הוצאות לפי קטגוריה לעומת החודש הקודם, הכנסות, כמה נשאר, יעדים שעמדת בהם או חרגת, ותובנות. התראה אחת "📅 הסיכום החודשי שלך מוכן" + כרטיס חד-פעמי בפתיחה הבאה, וזמין בלשונית "סיכום". נעלם 72 שעות אחרי שפתחת אותו, או 72 שעות אחרי שנוצר אם לא נפתח. לא מושפע מהאיפוס השבועי. התראות נשלחות רק אם הן מופעלות והיומן פתוח (גם ברקע) באותו זמן; אחרת הכרטיס יופיע בפתיחה הבאה.
+• סיכום שבועי: כל שבת ב-22:00 נוצר "📊 סיכום השבוע שלך" (לו"ז ומשימות שבוצעו, זמן לפי קטגוריה, היום הכי פרודוקטיבי, הוצאות השבוע ומתחילת החודש, והשוואה לשבוע הקודם: ▲/▼ בהשלמה, בזמן ובהוצאות). נשלחת התראה אחת "📊 סיכום השבוע שלך מוכן" (לחיצה פותחת את לשונית "סיכום"), ובפתיחה הבאה מופיע פעם אחת כרטיס – סוגרים בלחיצה. אם היומן היה סגור בשבת בין 22:00 ל-24:00, הסיכום של השבוע נוצר בפתיחה הבאה (גם אחרי האיפוס, מהנתונים שנשמרו רגע לפניו) ומופיע ככרטיס. כל הסיכומים השבועיים של החודש נשמרים (גם אחרי האיפוס השבועי) ובלשונית "סיכום" עוברים ביניהם עם → / ← או "שבוע 1", "שבוע 2"…; כולם נמחקים ב-1 לחודש ב-00:00.
+• סיכום חודשי: ביום האחרון של כל חודש (28/29/30/31 – לפי החודש) ב-20:00 נוצר "📅 הסיכום החודשי שלך": משימות שבוצעו בכל החודש, שבוע אחרי שבוע (🏆 הכי טוב / 🐢 הכי חלש), הוצאות לפי קטגוריה לעומת החודש הקודם, הכנסות, כמה נשאר, יעדים שעמדת בהם או חרגת, ותובנות. התראה אחת "📅 הסיכום החודשי שלך מוכן" + כרטיס חד-פעמי בפתיחה הבאה, וזמין בלשונית "סיכום". נעלם 72 שעות אחרי שפתחת אותו, או 72 שעות אחרי שנוצר אם לא נפתח. לא מושפע מהאיפוס השבועי. התראות נשלחות רק אם הן מופעלות והיומן פתוח (גם ברקע) באותו זמן; אחרת הכרטיס יופיע בפתיחה הבאה. אם היומן היה סגור ב-20:00 ביום האחרון, הסיכום החודשי נוצר בפתיחה הראשונה בחודש החדש.
 • איפוס שבועי: כל מוצאי שבת ב-00:00 נמחקים אוטומטית הלו"ז, המשימות, השיחה עם העוזר והתזכורות – לא צריך למחוק את השיחה ידנית. נשמרים: כל התקציב וההשקעות, מצב כהה וההגדרות. אי אפשר לתכנן שבוע הבא מראש.
 • תקציב: למעלה "→ חודש קודם" / "חודש הבא ←". מדורים: סקירה | הכנסות | הוצאות | קבועות | השקעות. הכפתור הגדול "＋" משתנה לפי המדור ("תנועה חדשה" / "הכנסה חדשה" / "הוצאה / הכנסה קבועה" / "השקעה או חיסכון").
  – הוצאה: מדור הוצאות ← "＋ תנועה חדשה" ← בוחרים "קטגוריית הוצאה" ← לוחצים על "תיאור" ונפתח "בחר תיאור" עם הצעות + אימוג׳י לפי הקטגוריה (או כותבים חופשי ← "אישור") ← "סכום ₪" ← "שמור". תנועה נרשמת להיום.
@@ -206,7 +226,7 @@ ${Object.keys(C).map(k=>`${k}=${C[k][0]}: ${(S[k]||[]).join(' | ')}`).join('\n')
  – סקירה: הכנסות, הוצאות כולל קבועות, הפקדות לחיסכון, "נשאר לך". מתחת: "📊 לאן הלך הכסף" – גרף עוגה לפי קטגוריות עם סה"כ, אחוז מכל קטגוריה והשוואה (▲ עלייה אדומה / ▼ ירידה ירוקה) לאותה תקופה בחודש שעבר; בחודש קודם – לחודש שלפניו. לכל קטגוריה שדה "יעד ₪" לחודש (נשמר לכל חודש בנפרד): ב-80% "⚠️ קרוב לתקציב", ב-100% "⚠️ הגעת לתקציב" (+התראה).
  – השקעות: אחזקות (קרן השתלמות/מניות/פיקדון/קריפטו/חיסכון/אחר) עם הושקע, שווי נוכחי ורווח/הפסד; "עריכה"/"מחיקה". לא מתאפסות לפי חודש וניתנות לעריכה תמיד.
  – חודשים קודמים: 🔒 צפייה בלבד + טבלת "תוצאות החודש". הנתונים נשמרים רק בטלפון, בלי חיבור לבנק.
-• העוזר (אתה): כפתור 🤖 בפינה (מספר עליו = הודעות שלא נקראו) פותח את "🤖 העוזר שלי"; ✕ סוגר. כותבים ושולחים ב-➤, או 🎤 לדיבור בעברית (⏹ לעצירה). 📷 = צילום קבלה: מצלמים ואני מזהה סכום, עסק וקטגוריה ורושם את ההוצאה (שואל אם משהו לא ברור). ☀️ בוקר טוב יומי (תמיד פעיל, אין כפתור לכיבוי): בפתיחה הראשונה של היום אחרי 06:00 אני כותב סיכום קצר – מה בלו"ז היום, משימות פתוחות, כמה נשאר בתקציב החודש, והתראה אם קטגוריה גבוהה מהרגיל. כלל שקט: אם לא ענית לי 24 שעות מאז ההודעה היזומה הראשונה שלי שלא נענתה – אני מפסיק לשלוח כל הודעה יזומה (בוקר טוב, תזכורות, שאלות על משימות) עד שתכתוב לי, תקליט, תשלח תמונה או תלחץ על כפתור כמו "✅ בוצע"/"עוד לא" – ואז הכל חוזר כרגיל. הסיכומים השבועיים והחודשיים ממשיכים להגיע תמיד. אפשר לבקש ממני "איך אני עם התקציב" לניתוח מלא, ו"תתכנן לי את מחר: …" כדי שאשבץ דברים במשבצות הפנויות. ⚙️ הגדרות: תיבת "תזכורות: לשאול אותי אם ביצעתי משימות",  "שמור", "🧹 נקה את השיחה" (רק אם רוצים למחוק עכשיו; השיחה גם נמחקת אוטומטית כל מוצאי שבת ב-00:00, בלי צורך למחוק ידנית). תזכורות: כשמשימת לו"ז מסתיימת אני שואל עם "✅ בוצע" / "עוד לא" (עוד לא = שואל שוב בעוד שעה, עד 3 פעמים); ב-13:00 וב-20:30 שואל על משימות פתוחות.
+• העוזר (אתה): כפתור 🤖 בפינה (מספר עליו = הודעות שלא נקראו) פותח את "🤖 העוזר שלי"; ✕ סוגר. כותבים ושולחים ב-➤, או 🎤 לדיבור בעברית (⏹ לעצירה). 📷 = צילום קבלה: מצלמים ואני מזהה סכום, עסק וקטגוריה ורושם את ההוצאה (שואל אם משהו לא ברור). ☀️ בוקר טוב יומי (תמיד פעיל, אין כפתור לכיבוי): בפתיחה הראשונה של היום אחרי 06:00 אני כותב סיכום קצר – מה בלו"ז היום, משימות פתוחות, כמה נשאר בתקציב החודש, והתראה אם קטגוריה גבוהה מהרגיל; ביום ריק אני מציע לתכנן יחד (ביום ראשון – את השבוע). כל הודעה יזומה שלי (בוקר טוב, תזכורות) מופיעה גם כבאנר בתחתית המסך – לחיצה עליו פותחת אותי, ✕ סוגר – וגם כמספר אדום על 🤖, והתראה אם ההתראות מופעלות. כלל שקט: אם לא ענית לי 24 שעות מאז ההודעה היזומה הראשונה שלי שלא נענתה – אני מפסיק לשלוח כל הודעה יזומה (בוקר טוב, תזכורות, שאלות על משימות) עד שתכתוב לי, תקליט, תשלח תמונה או תלחץ על כפתור כמו "✅ בוצע"/"עוד לא" – ואז הכל חוזר כרגיל (ואם עוד לא קיבלת בוקר טוב באותו יום, הוא יגיע). הסיכומים השבועיים והחודשיים ממשיכים להגיע תמיד. אפשר לבקש ממני "איך אני עם התקציב" לניתוח מלא, ו"תתכנן לי את מחר: …" כדי שאשבץ דברים במשבצות הפנויות. ⚙️ הגדרות: תיבת "תזכורות: לשאול אותי אם ביצעתי משימות",  "שמור", "🧹 נקה את השיחה" (רק אם רוצים למחוק עכשיו; השיחה גם נמחקת אוטומטית כל מוצאי שבת ב-00:00, בלי צורך למחוק ידנית). תזכורות: כשמשימת לו"ז מסתיימת אני שואל עם "✅ בוצע" / "עוד לא" (עוד לא = שואל שוב בעוד שעה, עד 3 פעמים); ב-13:00 וב-20:30 שואל על משימות פתוחות. בנוסף: כ-20–35 דק׳ לפני משימה אני כותב הודעה קצרה בלי כפתורים, וכשכל הלו"ז של היום בוצע – מילה טובה. הניסוחים משתנים כמו אצל עוזר אמיתי; כפתורים מופיעים רק כשיש שאלה של כן/לא. תזכורות חופשיות: כשהמשתמש מבקש "תזכיר לי ב-17:00 להתקשר ל…" / "תזכיר לי מחר בבוקר…" / "בעוד 20 דקות…" – השתמש ב-set_reminder (שאל שעה אם חסרה), ואשר בקצרה עם היום והשעה. list_reminders מציג את מה שמתוכנן, cancel_reminder מבטל. תזכורת כזו מופיעה כהודעה בצ'אט + באנר + התראה כשהיומן פתוח בשעה הזו (או בפתיחה הבאה אחריה), בלי כפתורי בוצע; היא תמיד מגיעה, גם בכלל השקט, ולא נמחקת באיפוס השבועי. תזכורת מדויקת בדקה מגיעה רק אם היומן פתוח (גם ברקע) – אחרת בפתיחה הבאה.
 • התקנה כאפליקציה: אייפון – Safari ← שיתוף ← "הוסף למסך הבית"; אנדרואיד – Chrome ← ⋮ ← "התקן אפליקציה"/"הוסף למסך הבית". עובד גם בלי אינטרנט (חוץ מהעוזר).
 • דברים שרק המשתמש עושה (הדרך אותו): מצב כהה, הפעלת התראות, העברת משימות למחר, עריכת טקסט של משימה בלי שעה, עריכת הכנסה/הוצאה/קבועה קיימת (לוחצים "עריכה" ליד הפריט), מעבר בין חודשים, הגדרות העוזר.
 ${pend.length?'תזכורות פתוחות ששאלת עליהן (אם המשתמש עונה "עשיתי"/"בוצע" – סמן בכלי המתאים): '+pend.join(', '):''}
@@ -228,11 +248,17 @@ async function gemini(contents,extra={},turn=newTurn()){let r;
 function trimApi(api){const MAX=40;if(api.length<=MAX)return api;let i=api.length-MAX;while(i<api.length&&!(api[i].role==='user'&&api[i].parts.some(p=>p.text!=null)))i++;return api.slice(i)}
 
 // ---------- מצב השיחה ----------
-let chat=J(LS.chat,null)||{msgs:[],api:[]};
-const saveChat=()=>W(LS.chat,chat);
+// נרמול שיחה שנשמרה (גם מגרסאות קודמות/פגומה)
+function normChat(c){if(!c||typeof c!=='object'||Array.isArray(c))c={};c.msgs=Array.isArray(c.msgs)?c.msgs.filter(m=>m&&typeof m==='object').map(m=>({...m,text:String(m.text??'')})):[];c.api=Array.isArray(c.api)?c.api.filter(m=>m&&typeof m==='object'&&Array.isArray(m.parts)):[];return c}
+let chat=normChat(J(LS.chat,null));
+// שמירה עם הגנה ממכסת האחסון: קודם מסירים תמונות ישנות מהשיחה, ואז מקצרים
+function saveChat(){try{W(LS.chat,chat);return}catch(e){logE('saveChat',e)}
+ try{chat.api=chat.api.map(m=>({...m,parts:m.parts.map(p=>p&&p.inlineData?{text:'[תמונה הוסרה כדי לפנות מקום]'}:p)}));W(LS.chat,chat);return}catch(e){}
+ try{chat.api=[];chat.msgs=chat.msgs.slice(-60);W(LS.chat,chat)}catch(e){logE('saveChat2',e)}}
 function push(m){m.id=m.id||uid();m.ts=Date.now();chat.msgs.push(m);if(chat.msgs.length>200)chat.msgs=chat.msgs.slice(-200);saveChat();draw();return m}
 
 // ---------- ממשק ----------
+const logE=(w,e)=>{try{(window.logErr||console.error)('assistant:'+w,e)}catch(_){}};
 const fab=document.createElement('button');fab.id='as-fab';fab.type='button';fab.setAttribute('aria-label','פתח את העוזר');fab.innerHTML='🤖<span id="as-badge" hidden></span>';document.body.append(fab);
 const pane=document.createElement('section');pane.id='as-pane';pane.hidden=true;pane.setAttribute('role','dialog');pane.setAttribute('aria-label','העוזר');
 pane.innerHTML=`<div class="as-head"><button type="button" class="as-x" aria-label="סגור">✕</button><h2>🤖 העוזר שלי</h2><button type="button" class="as-gear" aria-label="הגדרות">⚙️</button></div>
@@ -243,6 +269,9 @@ pane.innerHTML=`<div class="as-head"><button type="button" class="as-x" aria-lab
 <label><span class="as-klabel">קוד אישי</span><input type="password" class="as-key" autocomplete="off" placeholder="הדבק כאן את הקוד האישי" dir="ltr"></label>
 <p class="as-small">הקוד נשמר רק בטלפון הזה ולא נמחק באיפוס השבועי.</p>
 <button type="button" class="as-delkey" hidden>🗑️ הסר קוד</button>
+<div class="as-diag"><h4>🩺 אבחון (רק אצלך)</h4><pre class="as-diag-out" dir="ltr">…</pre>
+<div class="as-row"><button type="button" class="as-dtest">שלח התראת בדיקה</button><button type="button" class="as-dbrief">הרץ בוקר טוב עכשיו</button></div>
+<button type="button" class="as-dclr">נקה שגיאות</button><p class="as-dres as-small" dir="auto"></p></div>
 </div>
 <label class="as-chk"><input type="checkbox" class="as-rem"> תזכורות: לשאול אותי אם ביצעתי משימות</label>
 <div class="as-row"><button type="button" class="as-save">שמור</button></div>
@@ -253,7 +282,7 @@ pane.innerHTML=`<div class="as-head"><button type="button" class="as-x" aria-lab
 document.body.append(pane);
 const msgsEl=pane.querySelector('.as-msgs'),setEl=pane.querySelector('.as-set'),ta=pane.querySelector('textarea'),micB=pane.querySelector('.as-mic'),typing=pane.querySelector('.as-typing');
 const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
-let unread=+(localStorage.getItem('assistantUnread')||0);
+let unread=Math.max(0,+(localStorage.getItem('assistantUnread'))||0);
 function badge(){const b=Q('#as-badge');b.hidden=!unread;b.textContent=unread>9?'9+':unread}
 function draw(){if(pane.hidden)return;const welcome=!chat.msgs.length?`<div class="as-m bot">שלום נתנאל! 👋 אני העוזר שלך ביומן.<br>אפשר לכתוב או להקליט לי, למשל:<br>• "שילמתי 200 שקל על דלק"<br>• "תוסיף מחר בעשר פגישה עם רואה חשבון"<br>• "קיבלתי משכורת 9000"<br>• "מה יש לי היום?"<br>• "תתכנן לי את מחר: כביסה, סופר, להתקשר לאמא"<br>• "איך אני עם התקציב?"<br>• 📷 צלם קבלה ואני ארשום את ההוצאה</div>`:'';
  msgsEl.innerHTML=welcome+chat.msgs.map(m=>`<div class="as-m ${m.role}" data-id="${m.id}">${md(m.text)}${m.btns?`<div class="as-btns">${m.btns.map((b,i)=>`<button type="button" data-i="${i}" ${m.answered?'disabled':''} class="${b.a.t==='later'?'':'ok'}">${esc(b.l)}</button>`).join('')}</div>`:''}</div>`).join('');
@@ -272,9 +301,28 @@ function loadSet(){const k=getOwner();syncOwnerUI();const keyEl=pane.querySelect
  if(st){st.hidden=!k;st.innerHTML=k?'✅ קוד אישי שמור':'';st.className='as-kstat'+(k?' yes':'')}
  if(lab)lab.textContent=k?'להחלפת הקוד – הדבק קוד חדש (אפשר להשאיר ריק)':'קוד אישי';
  if(del)del.hidden=!k;
- pane.querySelector('.as-rem').checked=localStorage.getItem(LS.remOn)!=='off'}
+ pane.querySelector('.as-rem').checked=localStorage.getItem(LS.remOn)!=='off';if(isOwnerUI())runDiag()}
 pane.querySelector('.as-save').onclick=()=>{const box=pane.querySelector('.as-owner');const k=(!box.hidden&&pane.querySelector('.as-key'))?pane.querySelector('.as-key').value.trim():'';if(k){localStorage.setItem(LS.owner,k);localStorage.removeItem(LS.quota)}localStorage.setItem(LS.remOn,pane.querySelector('.as-rem').checked?'on':'off');setEl.hidden=true;msgsEl.hidden=false;draw()};
 pane.querySelector('.as-delkey').onclick=()=>{if(confirm('להסיר את הקוד האישי מהטלפון?')){localStorage.removeItem(LS.owner);localStorage.removeItem(LS.quota);loadSet()}};
+// ---------- אבחון (רק במסך הבעלים) ----------
+const tfmt=v=>{const n=+v;if(!n)return'—';const d=new Date(n);return`${d.getDate()}/${d.getMonth()+1} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+async function runDiag(){const out=pane.querySelector('.as-diag-out');if(!out||!isOwnerUI())return;const L=[];
+ try{L.push('version: '+(window.PLANNER_VERSION||'?')+(window.caches?' | cache: '+(await caches.keys()).filter(k=>k.startsWith('planner')).join(','):''))}catch(e){L.push('version: '+(window.PLANNER_VERSION||'?'))}
+ L.push('permission: '+(window.Notification?Notification.permission:'n/a'));
+ try{if('serviceWorker'in navigator){const r=await navigator.serviceWorker.getRegistration();L.push('sw: '+(r?`reg ✓ active=${r.active?r.active.state:'none'}${r.waiting?' waiting':''}${r.installing?' installing':''}`:'no registration')+' | controller: '+(navigator.serviceWorker.controller?'✓':'none'))}else L.push('sw: not supported')}catch(e){L.push('sw: error '+e.message)}
+ L.push('standalone: '+(matchMedia('(display-mode: standalone)').matches?'yes':'no')+' | visible: '+document.visibilityState);
+ L.push('last tick: '+tfmt(localStorage.getItem('__tickAt'))+' | briefDay: '+(localStorage.getItem(LS.briefDay)||'—'));
+ L.push('lastUser: '+tfmt(localStorage.getItem(LS.lastUser))+' | proSince: '+tfmt(localStorage.getItem(LS.proSince))+' | silenced: '+(silenced()?'YES':'no'));
+ L.push('user reminders pending: '+urem().filter(r=>!r.fired).length);L.push('remOn: '+(localStorage.getItem(LS.remOn)||'(default on)')+' | unread: '+unread+' | chat msgs: '+chat.msgs.length);
+ L.push('weeks: '+(J('weekSummaries',[])||[]).length+' | weekMade: '+(localStorage.weekSummaryMade||'—')+' | snap: '+((J('weekSnap',null)||{}).week||'—'));
+ try{const n=J('__lastNotif',null);if(n)L.push('last notif: '+tfmt(n.at)+' '+(n.ok?'OK':'ERR '+n.err))}catch(e){}
+ const errs=J('__errs',[])||[];L.push('errors: '+errs.length+(errs.length?'':' ✓'));
+ errs.slice(0,3).concat(errs.length>6?[{at:0,where:'…',msg:''}]:[],errs.length>3?errs.slice(-3):[]).forEach(e=>L.push(' • '+(e.at?tfmt(e.at)+' ':'')+e.where+': '+String(e.msg||'').split('\n').slice(0,2).join(' ← ').slice(0,220)));
+ out.textContent=L.join('\n')}
+pane.querySelector('.as-dtest').onclick=async()=>{const res=pane.querySelector('.as-dres');res.textContent='שולח…';try{if(window.Notification&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}
+ const r=window.PlannerNotify?await PlannerNotify('בדיקת התראה 🔔',{body:'אם אתה רואה את זה – ההתראות עובדות',tag:'diag-test'}):{err:'PlannerNotify חסר'};res.textContent=r.ok?'✅ נשלחה התראת בדיקה':'❌ '+r.err;runDiag()};
+pane.querySelector('.as-dbrief').onclick=()=>{let ok=false;try{ok=morningBrief(true)}catch(e){logE('diag-brief',e);pane.querySelector('.as-dres').textContent='❌ '+e.message;runDiag();return}setEl.hidden=true;msgsEl.hidden=false;draw()};
+pane.querySelector('.as-dclr').onclick=()=>{localStorage.removeItem('__errs');pane.querySelector('.as-dres').textContent='🧹 השגיאות נוקו';runDiag()};
 {const h=pane.querySelector('.as-set-title');let n=0,t=0;h.addEventListener('click',()=>{const now=Date.now();if(now-t>2000)n=0;t=now;if(++n>=5){n=0;ownerReveal=true;syncOwnerUI();loadSet()}})}
 
 pane.querySelector('.as-clear').onclick=()=>{if(confirm('לנקות את כל השיחה?')){chat={msgs:[],api:[]};saveChat();setEl.hidden=true;msgsEl.hidden=false;draw()}};
@@ -341,38 +389,71 @@ function markUser(){localStorage.setItem(LS.lastUser,Date.now());localStorage.re
 function markPro(){const n=Date.now();localStorage.setItem(LS.lastPro,n);if(!localStorage.getItem(LS.proSince))localStorage.setItem(LS.proSince,n)}
 function silenced(){const s=+localStorage.getItem(LS.proSince)||0;return !!s&&Date.now()-s>=SILENCE}
 // ---------- תזכורות ----------
-const rem=()=>J(LS.rem,{}),saveRem=o=>W(LS.rem,o);
+const rem=()=>{const o=J(LS.rem,{});return o&&typeof o==='object'&&!Array.isArray(o)?o:{}},saveRem=o=>W(LS.rem,o);
 function resolveRem(k){const o=rem();if(o[k]){o[k].resolved=true;saveRem(o)}chat.msgs.forEach(m=>{if(!m.answered&&m.btns&&m.btns.some(b=>b.a.k===k)){if(m.btns.every(b=>b.a.k===k||b.a.t==='later'))m.answered=true}});saveChat();draw()}
-async function ping(text){if(pane.hidden||document.hidden){unread++;localStorage.setItem('assistantUnread',unread);badge();if(window.Notification&&Notification.permission==='granted'){try{const r=await navigator.serviceWorker?.getRegistration();r?r.showNotification('העוזר 🤖',{body:text,icon:'icon.svg',tag:'assistant'}):new Notification('העוזר 🤖',{body:text})}catch(e){}}}}
+// הודעה יזומה: מונה על 🤖 + באנר בתוך הדף (לחיצה פותחת את העוזר) + התראת מערכת אם מותר
+let pendingToast=null;
+function toastFor(text){const first=String(text).split('\n')[0].slice(0,90);return'🤖 '+first+'  · לחץ לפתיחה'}
+function showPending(){if(!pendingToast||document.hidden||!pane.hidden)return;const t=pendingToast;pendingToast=null;window.PlannerToast&&PlannerToast(t,openPane)}
+async function ping(text){try{if(pane.hidden||document.hidden){unread++;localStorage.setItem('assistantUnread',unread);badge()}
+  if(pane.hidden){pendingToast=toastFor(text);showPending()}
+  if(pane.hidden||document.hidden){if(window.PlannerNotify)await PlannerNotify('העוזר 🤖',{body:text,tag:'assistant'})}}catch(e){logE('ping',e)}}
 function answerBtn(m,b){const a=b.a;m.answered=true;markUser();
- if(a.t==='task'){const all=lp(),t=(all[a.day]||[]).find(x=>String(x.id)===String(a.id));if(t){t.done=true;sp(all);refreshPlanner()}const o=rem();if(o[a.k]){o[a.k].resolved=true;saveRem(o)}push({role:'user',text:'✅ בוצע'});push({role:'bot',text:t?`מעולה! סימנתי "${t.title}" כבוצע ✅`:'המשימה כבר לא קיימת ביומן.'})}
+ if(a.t==='task'){const all=lp(),t=(all[a.day]||[]).find(x=>String(x.id)===String(a.id));if(t){t.done=true;sp(all);refreshPlanner()}const o=rem();if(o[a.k]){o[a.k].resolved=true;saveRem(o)}push({role:'user',text:'✅ בוצע'});push({role:'bot',text:t?say('doneReply',{t:t.title}):'המשימה כבר לא קיימת ביומן.'})}
  else if(a.t==='todo'){const o=ltd(),arr=o[a.day]||[];const i=arr[a.idx]&&arr[a.idx].text===a.text?a.idx:arr.findIndex(x=>x.text===a.text);if(i>=0){arr[i].done=true;std(o);refreshPlanner()}push({role:'user',text:'✅ '+a.text});const left=(ltd()[a.day]||[]).filter(x=>!x.done);
   const rest=m.btns.filter(x=>x.a.t==='todo'&&x!==b&&left.some(y=>y.text===x.a.text));push({role:'bot',text:`יופי! "${a.text}" סומן כבוצע ✅`+(rest.length?'\nומה עם השאר?':''),btns:rest.length?rest.concat({l:'עוד לא',a:{t:'later',k:a.k}}):undefined})}
- else{const o=rem();if(o[a.k]&&o[a.k].count<3)o[a.k].snooze=Date.now()+60*60000;else if(o[a.k])o[a.k].resolved=true;saveRem(o);push({role:'user',text:'עוד לא'});push({role:'bot',text:o[a.k]&&!o[a.k].resolved?'בסדר 👍 אשאל שוב בעוד שעה.':'בסדר 👍'})}
+ else{const o=rem();if(o[a.k]&&o[a.k].count<3)o[a.k].snooze=Date.now()+60*60000;else if(o[a.k])o[a.k].resolved=true;saveRem(o);push({role:'user',text:'עוד לא'});push({role:'bot',text:o[a.k]&&!o[a.k].resolved?say('laterReply'):say('laterLast')})}
  saveChat();draw()}
+// ---------- ניסוחים: כמו עוזר אנושי – משתנים, חמים וקצרים (לא חוזרים על אותו ניסוח פעמיים ברצף) ----------
+const PHR={
+ taskEnd:[v=>`⏰ "${v.t}" (${v.r}) הסתיימה. ביצעת אותה?`,v=>`נו, איך הלך עם "${v.t}"? הספקת? 🙂`,v=>`"${v.t}" הייתה אמורה להסתיים ב-${v.e}. סגרת אותה?`,v=>`שאלה קטנה – "${v.t}" יצאה לפועל?`,v=>`היי, רק מוודא: "${v.t}" (${v.r}) בוצעה?`],
+ todos:[v=>`📝 יש לך היום ${v.n}. משהו כבר מאחוריך?`,v=>`רגע של סדר 🙂 ברשימה של היום: ${v.n}. סימנת משהו?`,v=>`בדיקה קטנה – נשארו ${v.n} להיום. סיימת משהו?`],
+ todosEve:[v=>`לפני שהיום נגמר – נשארו ${v.n}. הספקת משהו?`,v=>`ערב טוב 🌙 ברשימה של היום עוד ${v.n}. משהו כבר בוצע?`,v=>`סיכום קטן לפני הערב: ${v.n}. סגרת משהו?`],
+ soon:[v=>`⏳ בעוד ${v.m} דקות: "${v.t}" (${v.s}). בהצלחה!`,v=>`רק שתדע – ב-${v.s} יש לך "${v.t}". כדאי להתחיל להתארגן 🙂`,v=>`עוד מעט "${v.t}" (${v.s}) – בהצלחה! 💪`,v=>`שים לב: "${v.t}" מתחילה ב-${v.s} 🙂`],
+ cheer:[()=>`🎉 סגרת את כל הלו"ז של היום! כל הכבוד.`,()=>`וואו, הכל בוצע היום ✅ מגיע לך לנוח קצת.`,()=>`יום מושלם – כל המשימות בלו"ז סומנו כבוצעו 👏`,()=>`איזה יום פרודוקטיבי! הכל בלו"ז מאחוריך 💪`],
+ user:[v=>`⏰ תזכורת: ${v.x}`,v=>`היי, ביקשת שאזכיר לך: ${v.x} 🙂`,v=>`רק מזכיר – ${v.x}`,v=>`🔔 הגיע הזמן: ${v.x}`],
+ doneReply:[v=>`מעולה! סימנתי "${v.t}" כבוצע ✅`,v=>`יופי, "${v.t}" סגורה ✅`,v=>`כל הכבוד! "${v.t}" סומנה ✅`],
+ laterReply:[()=>'בסדר 👍 אשאל שוב בעוד שעה.',()=>'אין בעיה, אבדוק איתך עוד שעה 🙂',()=>'סבבה, אחזור אליך בעוד שעה.'],
+ laterLast:[()=>'בסדר 👍',()=>'אין בעיה 🙂',()=>'סבבה, לא אציק יותר על זה.'],
+ briefEnd:[()=>'שיהיה יום מוצלח! 💪',()=>'בהצלחה היום! 🙂',()=>'יאללה, יום טוב! ☀️',()=>'אני פה אם צריך משהו 🙂']};
+function say(type,v={}){const a=PHR[type];let last={};try{last=JSON.parse(localStorage.getItem('assistantLastPhr')||'{}')||{}}catch(e){}
+ let i=Math.floor(Math.random()*a.length);if(a.length>1&&i===last[type])i=(i+1)%a.length;last[type]=i;try{localStorage.setItem('assistantLastPhr',JSON.stringify(last))}catch(e){}return a[i](v)}
 function checkReminders(){if(localStorage.getItem(LS.remOn)==='off'||silenced())return;const now=Date.now(),o=rem(),day=plannerDay(),k=dkey(day),base=day.getTime();let n=0;
- for(const t of (lp()[k]||[])){const rk='task:'+k+':'+t.id,r=o[rk]||{count:0};if(t.done||r.resolved){continue}const end=base+(t.start+ +t.dur)*60000;if(now<end)continue;if(r.snooze&&now<r.snooze)continue;if(r.asked&&!r.snooze)continue;if(n>=3)break;
-  r.asked=now;r.count=(r.count||0)+1;r.snooze=0;o[rk]=r;n++;const txt=`⏰ המשימה "${t.title}" (\u2066${fmtM(t.start)}–${fmtM(t.start+ +t.dur)}\u2069) הסתיימה. ביצעת אותה?`;
+ for(const t of (lp()[k]||[])){if(!Number.isFinite(+t.start)||!Number.isFinite(+t.dur))continue;const rk='task:'+k+':'+t.id,r=(o[rk]&&typeof o[rk]==='object')?o[rk]:{count:0};if(t.done||r.resolved){continue}const end=base+(t.start+ +t.dur)*60000;if(now<end)continue;if(r.snooze&&now<r.snooze)continue;if(r.asked&&!r.snooze)continue;if(n>=3)break;
+  r.asked=now;r.count=(r.count||0)+1;r.snooze=0;o[rk]=r;n++;const txt=say('taskEnd',{t:t.title,r:`\u2066${fmtM(t.start)}–${fmtM(t.start+ +t.dur)}\u2069`,e:`\u2066${fmtM(t.start+ +t.dur)}\u2069`});
   chat.msgs.filter(m=>!m.answered&&m.btns&&m.btns.some(b=>b.a.k===rk)).forEach(m=>m.answered=true);
   push({role:'bot',text:txt,btns:[{l:'✅ בוצע',a:{t:'task',k:rk,day:k,id:t.id}},{l:'עוד לא',a:{t:'later',k:rk}}]});markPro();ping(txt)}
  const hm=new Date().getHours()*60+new Date().getMinutes();for(const [slot,at] of [['noon',13*60],['eve',20*60+30]]){const rk='todo:'+k+':'+slot;if(o[rk]||hm<at||hm>at+3*60)continue;const open=(ltd()[k]||[]).map((t,i)=>({...t,i})).filter(t=>!t.done);o[rk]={asked:now,count:3};if(!open.length)continue;
-  const txt=`📝 יש לך ${open.length} משימות פתוחות להיום. סיימת משהו מהן?`;push({role:'bot',text:txt+'\n'+open.map(t=>'• '+t.text).join('\n'),btns:open.slice(0,8).map(t=>({l:'✅ '+t.text,a:{t:'todo',k:rk,day:k,idx:t.i,text:t.text}})).concat({l:'עוד לא',a:{t:'later',k:rk}})});markPro();ping(txt)}
+  const txt=say(slot==='eve'?'todosEve':'todos',{n:open.length===1?'משימה אחת פתוחה':open.length+' משימות פתוחות'});push({role:'bot',text:txt+'\n'+open.map(t=>'• '+t.text).join('\n'),btns:open.slice(0,8).map(t=>({l:'✅ '+t.text,a:{t:'todo',k:rk,day:k,idx:t.i,text:t.text}})).concat({l:'עוד לא',a:{t:'later',k:rk}})});markPro();ping(txt)}
+
+ // הודעה לפני משימה (בלי כפתורים) – פעם אחת, 20–35 דק׳ לפני; ההתראה של 10 דק׳ לפני נשארת של היומן
+ for(const t of (lp()[k]||[])){if(t.done||!Number.isFinite(+t.start))continue;const pk='pre:'+k+':'+t.id,st=base+t.start*60000,mins=Math.round((st-now)/60000);if(o[pk]||mins<20||mins>35)continue;o[pk]={asked:now};
+  const txt=say('soon',{t:t.title,s:`\u2066${fmtM(t.start)}\u2069`,m:mins});push({role:'bot',text:txt});markPro();ping(txt);break}
+ // עידוד: כל הלו"ז של היום בוצע (לפחות 2 משימות) – פעם ביום, בלי כפתורים
+ {const ts=(lp()[k]||[]).filter(t=>Number.isFinite(+t.start)),ck='cheer:'+k;if(ts.length>=2&&ts.every(t=>t.done)&&!o[ck]){o[ck]={asked:now};const txt=say('cheer');push({role:'bot',text:txt});markPro();ping(txt)}}
  saveRem(o)}
 
 // ---------- בוקר טוב יומי (מקומי, בלי שרת) ----------
 function briefText(){const day=new Date();day.setHours(0,0,0,0);const k=dkey(day),tasks=(lp()[k]||[]).filter(t=>!t.done),todos=(ltd()[k]||[]).filter(t=>!t.done),d=rb(),m=ymNow(),hasBud=monthRows(d,m).length>0;
- if(!tasks.length&&!todos.length&&!hasBud&&!(lp()[k]||[]).length)return null;
- const hr=new Date().getHours(),L=[`${hr<12?'☀️ בוקר טוב':hr<17?'🌤️ צהריים טובים':'🌙 ערב טוב'}! הנה היום שלך (יום ${DN[day.getDay()]}):`];
- L.push(tasks.length?`📅 בלו"ז היום (${tasks.length}):\n`+tasks.slice(0,8).map(t=>`• \u2066${fmtM(t.start)}\u2069 ${t.title}`).join('\n')+(tasks.length>8?`\n• ועוד ${tasks.length-8}…`:''):'📅 אין משימות בלו"ז להיום.');
+ const hr=new Date().getHours(),hi=hr<12?'☀️ בוקר טוב':hr<17?'🌤️ צהריים טובים':'🌙 ערב טוב',sun=day.getDay()===0,all=(lp()[k]||[]).length;
+ const plan=sun?'עוד לא תכננת את השבוע — רוצה שנתכנן יחד? כתוב לי מה יש לך השבוע ואשבץ הכול בלו"ז 🗓️':'עוד לא תכננת את היום — רוצה שנתכנן יחד? כתוב לי מה צריך לעשות ואשבץ בשעות הפנויות 🗓️';
+ if(!tasks.length&&!todos.length&&!hasBud){return all?`${hi}! כל מה שבלו"ז להיום כבר בוצע ✅ כל הכבוד!`:`${hi}! ${plan}`}
+ const L=[`${hi}! הנה היום שלך (יום ${DN[day.getDay()]}):`];
+ if(!tasks.length&&!todos.length&&!all)L.push('📅 '+plan);else L.push(tasks.length?`📅 בלו"ז היום (${tasks.length}):\n`+tasks.slice(0,8).map(t=>`• \u2066${fmtM(t.start)}\u2069 ${t.title}`).join('\n')+(tasks.length>8?`\n• ועוד ${tasks.length-8}…`:''):'📅 אין משימות בלו"ז להיום.');
  if(todos.length)L.push(`📝 משימות פתוחות (${todos.length}):\n`+todos.slice(0,6).map(t=>'• '+t.text).join('\n')+(todos.length>6?`\n• ועוד ${todos.length-6}…`:''));
  if(hasBud){const bs=budgetSummary();L.push(bs.balance>=0?`💰 נשאר לך החודש: ${nis(bs.balance)}`:`💰 שים לב: החודש הוצאת ${nis(-bs.balance)} יותר ממה שנכנס`);
   try{const hi=budgetInsights().highlights;if(hi.length)L.push('💡 '+hi[0])}catch(e){}}
- L.push('שיהיה יום מוצלח! 💪');return L.join('\n')}
+ L.push(say('briefEnd'));return L.join('\n')}
 function morningBrief(force){const n=new Date();if(!force&&n.getHours()<6)return false;const today=isoNow();if(!force&&localStorage.getItem(LS.briefDay)===today)return false;
- localStorage.setItem(LS.briefDay,today);if(!force&&silenced())return false;const txt=briefText();if(!txt)return false;push({role:'bot',text:txt});markPro();ping(txt);return true}
+ if(!force&&silenced())return false;const txt=briefText();if(!txt)return false;push({role:'bot',text:txt});localStorage.setItem(LS.briefDay,today);markPro();ping(txt);return true} // briefDay נשמר רק אחרי שהבוקר טוב באמת הוצג
 
 // ---------- הפעלה ----------
-function tick(){if(weeklyReset()){chat={msgs:[],api:[]};unread=0;localStorage.setItem('assistantUnread',0);badge();draw()}checkReminders();morningBrief()}
-tick();badge();setInterval(tick,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
-window.Assistant={silenced,markUser,send,runTool,checkReminders,tick,systemPrompt,morningBrief,budgetInsights,shrinkImage,open:openPane,close:closePane,get chat(){return chat},TOOLS};
+// כל שלב בנפרד – שגיאה באחד לא עוצרת את האחרים; שגיאות נרשמות ב-__errs (מוצג באבחון)
+function tick(){try{localStorage.setItem('__tickAt',Date.now())}catch(e){}
+ const step=(n,f)=>{try{f()}catch(e){logE('tick:'+n,e)}};
+ step('reset',()=>{if(weeklyReset()){chat={msgs:[],api:[]};unread=0;localStorage.setItem('assistantUnread',0);badge();draw()}});
+ step('userReminders',fireUserReminders);step('reminders',checkReminders);step('brief',()=>morningBrief());step('toast',showPending)}
+tick();try{badge()}catch(e){logE('badge',e)}setInterval(tick,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+window.Assistant={get busy(){return busy},diag:runDiag,say,silenced,markUser,send,runTool,checkReminders,tick,systemPrompt,morningBrief,budgetInsights,shrinkImage,open:openPane,close:closePane,get chat(){return chat},TOOLS};
 })();

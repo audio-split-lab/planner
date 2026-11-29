@@ -11,7 +11,8 @@ const nis=n=>`${Math.round(n||0).toLocaleString('he-IL')} ₪`;
 const BC=()=>(window.BudgetAPI||{}).categories||{},bname=k=>(BC()[k]||['📦 אחר'])[0];
 const pct=(a,b)=>b?Math.round(a/b*100):0;
 const chg=(v,pv,goodUp,unit='%')=>{if(pv==null)return'';let c;if(unit==='pt')c=Math.round(v-pv);else{if(!pv)return v?'<span class="b-chg b-muted">חדש</span>':'';c=Math.round((v/pv-1)*100)}if(!c)return'<span class="b-chg b-muted">ללא שינוי</span>';const good=goodUp?c>0:c<0;return`<span class="b-chg ${good?'b-good':'b-bad'}">${c>0?'▲':'▼'} ${Math.abs(c)}%</span>`};
-const getWeeks=()=>J('weekSummaries',[]).filter(x=>x&&x.id).sort((a,b)=>a.from.localeCompare(b.from));
+const okWeek=x=>!!x&&typeof x==='object'&&typeof x.id==='string'&&typeof x.from==='string'&&typeof x.to==='string'&&!!x.tasks&&!!x.todos&&!!x.spent;
+const getWeeks=()=>(Array.isArray(J('weekSummaries',[]))?J('weekSummaries',[]):[]).filter(okWeek).sort((a,b)=>a.from.localeCompare(b.from));
 const setWeeks=a=>W('weekSummaries',a);
 const wLabel=s=>{const f=x=>{const [,m,d]=x.split('-').map(Number);return d+'/'+m};return`\u2066${f(s.from)}–${f(s.to)}\u2069`};
 const comp=s=>({done:s.tasks.done+s.todos.done,total:s.tasks.total+s.todos.total});
@@ -19,7 +20,7 @@ const comp=s=>({done:s.tasks.done+s.todos.done,total:s.tasks.total+s.todos.total
 // ---------- חישוב שבוע ----------
 function budgetRows(m){const b=J('budget',{})||{},a=(b.entries||[]).filter(e=>String(e.date).slice(0,7)===m).map(e=>({...e,day:+String(e.date).slice(8,10)}));
  for(const r of b.recurring||[])if(r.start<=m&&(!r.end||r.end>=m))a.push({...r,fixed:true,day:+r.day||1});return a}
-function computeWeek(key){if(!key||!/^\d{4}-\d{1,2}-\d{1,2}$/.test(key))return null;const pl=load(),td=lt(),[y,mo,da]=key.split('-').map(Number),days=[];for(let i=0;i<7;i++)days.push(new Date(y,mo-1,da+i));
+function computeWeek(key,src){if(!key||!/^\d{4}-\d{1,2}-\d{1,2}$/.test(key))return null;const pl=src?normPlanner(src.planner):load(),td=src?normTodos(src.todos):lt(),[y,mo,da]=key.split('-').map(Number),days=[];for(let i=0;i<7;i++)days.push(new Date(y,mo-1,da+i));
  let ts=[],tds=[];const perDay=days.map(d=>{const a=pl[dk(d)]||[],b=td[dk(d)]||[];ts=ts.concat(a);tds=tds.concat(b);return a.filter(t=>t.done).length+b.filter(t=>t.done).length});
  const cats={};for(const k in CATS){const a=ts.filter(t=>(t.cat||'other')===k),b=tds.filter(t=>t.cat===k);if(!a.length&&!b.length)continue;cats[k]={n:a.length+b.length,nd:a.filter(t=>t.done).length+b.filter(t=>t.done).length,min:a.reduce((x,t)=>x+ +t.dur,0),doneMin:a.filter(t=>t.done).reduce((x,t)=>x+ +t.dur,0)}}
  const isos=days.map(isoD),from=isos[0],to=isos[6],mk=to.slice(0,7),endDay=+to.slice(8),b=J('budget',{})||{};
@@ -32,7 +33,7 @@ function upsertWeek(s,keepMade){const a=getWeeks(),i=a.findIndex(x=>x.id===s.id)
 // ---------- חישוב חודש ----------
 function catTotals(m,upto=31){const o={};let inc=0,exp=0,sav=0;for(const e of budgetRows(m)){if(e.day>upto)continue;const v=+e.amount||0;if(e.kind==='income')inc+=v;else if(e.kind==='saving')sav+=v;else if(e.kind==='expense'){exp+=v;const k=e.category||'other';o[k]=(o[k]||0)+v}}for(const k in o)o[k]=r2(o[k]);return{cats:o,income:r2(inc),expenses:r2(exp),savings:r2(sav),left:r2(inc-exp-sav)}}
 function computeMonth(m){const weeks=getWeeks().map(w=>({id:w.id,from:w.from,to:w.to,done:comp(w).done,total:comp(w).total,doneMin:w.tasks.doneMin,spent:w.spent.week}));
- const cw=typeof wstart==='function'?dk(wstart()):null;if(cw&&!weeks.some(w=>w.id===cw)){const s=computeWeek(cw);if(s)weeks.push({id:s.id,from:s.from,to:s.to,done:comp(s).done,total:comp(s).total,doneMin:s.tasks.doneMin,spent:s.spent.week,partial:true})}
+ const cw=typeof wstart==='function'?dk(wstart()):null;if(cw&&!weeks.some(w=>w.id===cw)){const s=computeWeek(cw);if(s&&s.from.slice(0,7)===m)weeks.push({id:s.id,from:s.from,to:s.to,done:comp(s).done,total:comp(s).total,doneMin:s.tasks.doneMin,spent:s.spent.week,partial:true})}
  weeks.sort((a,b)=>a.from.localeCompare(b.from));const cur=catTotals(m),prev=catTotals(prevYm(m)),lim=((J('budget',{})||{}).limits||{})[m]||{};
  const done=weeks.reduce((a,w)=>a+w.done,0),total=weeks.reduce((a,w)=>a+w.total,0),doneMin=weeks.reduce((a,w)=>a+(w.doneMin||0),0);
  const rated=weeks.filter(w=>w.total>0).map(w=>({...w,p:pct(w.done,w.total)}));let best=null,worst=null;if(rated.length){best=rated.reduce((a,b)=>b.p>a.p?b:a);if(rated.length>1){worst=rated.reduce((a,b)=>b.p<a.p?b:a);if(worst.id===best.id)worst=null}}
@@ -44,7 +45,7 @@ function computeMonth(m){const weeks=getWeeks().map(w=>({id:w.id,from:w.from,to:
  const over=targets.filter(t=>t.pct>=100);if(targets.length)ins.push(over.length?`חרגת מהיעד ב: ${over.map(t=>bname(t.k)).join(', ')}`:'עמדת בכל היעדים החודש 🎯');
  if(cur.income)ins.push(cur.left>=0?`נשאר לך ${nis(cur.left)} (${pct(cur.left,cur.income)}% מההכנסות)`:`הוצאת ${nis(-cur.left)} יותר ממה שנכנס`);
  return{id:m,month:m,weeks,tasks:{done,total,doneMin},budget:{...cur,prevExpenses:prev.expenses,prevMonth:prevYm(m)},cats,targets,best:best&&{id:best.id,from:best.from,to:best.to,p:best.p},worst:worst&&{id:worst.id,from:worst.from,to:worst.to,p:worst.p},insights:ins.slice(0,5),made:Date.now(),openedAt:null}}
-const getMonth=()=>{const x=J('monthSummary',null);if(!x)return null;const now=Date.now();if(x.openedAt?now-x.openedAt>=M_TTL:now-x.made>=M_TTL){localStorage.removeItem('monthSummary');localStorage.removeItem('monthSummaryNew');return null}return x};
+const getMonth=()=>{const x=J('monthSummary',null);if(!x)return null;if(typeof x!=='object'||!x.id||!x.tasks||!x.budget||!Array.isArray(x.weeks)||!Array.isArray(x.cats)||!Array.isArray(x.targets)||!Array.isArray(x.insights)){localStorage.removeItem('monthSummary');localStorage.removeItem('monthSummaryNew');return null}const now=Date.now();if(x.openedAt?now-x.openedAt>=M_TTL:now-x.made>=M_TTL){localStorage.removeItem('monthSummary');localStorage.removeItem('monthSummaryNew');return null}return x};
 const monthLeft=x=>{const h=Math.max(1,Math.ceil(((x.openedAt||x.made)+M_TTL-Date.now())/H));return h+' שע׳'};
 function markMonthOpened(){const x=getMonth();if(x&&!x.openedAt){x.openedAt=Date.now();W('monthSummary',x)}}
 
@@ -72,8 +73,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-wsnav],[da
 
 // ---------- התראה + כרטיס חד-פעמי ----------
 async function notifyOnce(kind,id,title,body){const k=kind+'SummaryNotified';if(localStorage.getItem(k)===id)return;localStorage.setItem(k,id);
- if(!(window.Notification&&Notification.permission==='granted'))return;const url='./?summary='+kind;
- try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.showNotification(title,{body,icon:'icon.svg',tag:kind+'-summary',data:{url}});else{const n=new Notification(title,{body,tag:kind+'-summary'});n.onclick=()=>{window.focus();openTab(kind);n.close()}}}catch(e){}}
+ if(window.PlannerNotify)await PlannerNotify(title,{body,tag:kind+'-summary',data:{url:'./?summary='+kind}})}
 function card(kind,s){let d=Q('#wsum');if(!d){d=document.createElement('dialog');d.id='wsum';document.body.append(d)}const week=kind==='week';
  if(week){const a=getWeeks(),i=a.findIndex(x=>x.id===s.id);d.innerHTML=`<button type="button" class="ws-x" aria-label="סגור">✕</button><h2>📊 סיכום השבוע שלך</h2><p class="ws-line">${wLabel(s)} · נשמר בלשונית "סיכום" עד סוף החודש.</p>${wsHTML(s,i>0?a[i-1]:null)}<button type="button" class="p ws-ok">תודה 👍</button>`}
  else{markMonthOpened();d.innerHTML=`<button type="button" class="ws-x" aria-label="סגור">✕</button><h2>📅 הסיכום החודשי שלך</h2><p class="ws-line">${monthName(s.month)} · זמין גם בלשונית "סיכום" – ייעלם בעוד 72 שעות.</p>${msHTML(s)}<button type="button" class="p ws-ok">תודה 👍</button>`}
@@ -91,7 +91,15 @@ function openTab(kind){for(const k of ['week','month']){const id=localStorage.ge
 function onTab(){if(getMonth())markMonthOpened();renderSum()}
 
 // ---------- תזמון ----------
-function check(){const now=new Date(),cm=ymOf(now);
+// v23: סיכום שבועי שלא נוצר בשבת 22:00 (היומן היה סגור) – נוצר בפתיחה הבאה מצילום השבוע שנשמר לפני האיפוס
+function catchUpWeek(){const snap=J('weekSnap',null);if(!snap||typeof snap!=='object'||!snap.week)return;localStorage.removeItem('weekSnap');
+ const s=computeWeek(snap.week,snap);if(!s)return;const sm=localStorage.summaryMonth||ymOf(new Date());
+ if(s.to.slice(0,7)!==sm&&s.from.slice(0,7)!==sm)return; // שבוע ישן מחודש שכבר נסגר
+ if(localStorage.weekSummaryMade!==snap.week){localStorage.weekSummaryMade=snap.week;upsertWeek(s);localStorage.weekSummaryNew=snap.week}
+ else if(getWeeks().some(x=>x.id===snap.week))upsertWeek(s,true)} // כבר נוצר בשבת – מעדכנים לנתונים הסופיים בשקט
+function check(){try{checkInner()}catch(e){window.logErr&&logErr('summary-check',e)}}
+function checkInner(){const now=new Date(),cm=ymOf(now);
+ try{catchUpWeek()}catch(e){window.logErr&&logErr('summary-catchup',e)}
  // מעבר ממה שנשמר בגרסה הקודמת (סיכום יחיד)
  const old=J('weekSummary',null);if(old){localStorage.removeItem('weekSummary');if(old.to&&old.to.slice(0,7)===cm||old.from&&old.from.slice(0,7)===cm){delete old.openedAt;delete old.expAt;upsertWeek(old)}}
  const sm=localStorage.summaryMonth;
@@ -104,10 +112,11 @@ function check(){const now=new Date(),cm=ymOf(now);
  const tm=new Date(now);tm.setDate(tm.getDate()+1);
  if(tm.getDate()===1&&now.getHours()>=20){if(localStorage.monthSummaryMade!==cm){localStorage.monthSummaryMade=cm;W('monthSummary',computeMonth(cm));localStorage.monthSummaryNew=cm}
   else{const o=J('monthSummary',null);if(o&&o.id===cm&&!o.openedAt){const s=computeMonth(cm);s.made=o.made;W('monthSummary',s)}}}
- getMonth();deliver();try{if(Q('#sum')&&Q('#sum').style.display==='block')renderSum()}catch(e){}}
+ getMonth();deliver().catch(e=>window.logErr&&logErr('summary-deliver',e));try{if(Q('#sum')&&Q('#sum').style.display==='block')renderSum()}catch(e){}}
 window.SummaryUI={html,onTab,open:openTab,check,deliver,weeks:getWeeks,month:getMonth};
 if('serviceWorker'in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='summary')openTab(e.data.which||'week')});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(check,400)});
+window.addEventListener('pageshow',()=>setTimeout(check,400));window.addEventListener('focus',()=>setTimeout(check,400));
 setInterval(check,60000);
 window.addEventListener('load',()=>setTimeout(()=>{const m=location.search.match(/[?&]summary=(\w+)/);check();if(m){history.replaceState(null,'',location.pathname);openTab(m[1]==='month'?'month':'week')}},300));
 })();
